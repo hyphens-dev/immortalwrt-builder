@@ -14,7 +14,7 @@ on:
         description: '构建成功后是否发布 Release（默认发布）'
         required: false
         default: true
-        type: boolean''
+        type: boolean
   repository_dispatch:
     types: [upstream-update]
 
