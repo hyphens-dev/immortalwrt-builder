@@ -13,7 +13,7 @@
 | **VirtIO-FS** | 挂载 PVE 宿主机共享目录（**默认关闭**，自研 kmod，见 [docs/virtiofs.md](docs/virtiofs.md)） |
 | 9P | 备选主机共享通道 | kmod-fs-9p + kmod-virtio-9p |
 | 网络 | WireGuard、nftables、iptables-nft、bridge/veth/tun | kmod + tools + LuCI app，详见 [docs/networking.md](docs/networking.md) |
-| 代理 | **nikki (mihomo)**、SmartDNS | nikki 需先在 `custom/feeds.conf` 启用 feed（官方 24.10 feeds 不含 mihomo），详见 [docs/nikki.md](docs/nikki.md) |
+| 代理 | **nikki (mihomo)**、SmartDNS | nikki 走第三方 apk 源：镜像内置源公钥与源条目，固件内 `apk add nikki luci-app-nikki mihomo-meta` 即可，详见 [docs/nikki.md](docs/nikki.md) |
 | 性能 | TCP BBR、Cake、fq_codel、irqbalance | kmod-tcp-bbr / kmod-sched-cake / kmod-sched-fq-codel / irqbalance + `/etc/sysctl.d/900-pve-tuning.conf`，详见 [docs/performance.md](docs/performance.md) |
 | LuCI | 浅色主题(bootstrap)、简体中文、统计、防火墙 | luci + luci-theme-bootstrap + luci-i18n-*-zh-cn + luci-app-statistics(collectd) + luci-app-firewall(firewall4/nftables) |
 
@@ -84,7 +84,7 @@ qm importdisk <VMID> immortalwrt-*.img local-lvm
   **不是** `bin/targets/x86_64/generic/`。
 - `kernel.version` 仅为元数据（24.10 x86 固定 6.6）；`-march` 类调优没有
   Kconfig 符号，需改 `include/target.mk`（见 [docs/pve-tuning.md](docs/pve-tuning.md)）。
-- `features.proxy.nikki=true` 时若 feed 未提供 mihomo/luci-app-nikki，构建会
+- nikki/mihomo 通过第三方 apk 源安装，不编译进镜像（见 docs/nikki.md）
   打印警告并跳过该包，而不是失败。
 
 ## 测试

@@ -116,6 +116,18 @@ kconfig 会把 luci 和它依赖的 uhttpd 一起丢掉，构建依然"成功"�
    WAN 的 gateway/dns 只在非空时写入，不会产生 `option gateway ''` 这类脏配置；
    多个 DNS 会渲染成多条 `list dns`。
 
+## 装 mihomo / nikki（第三方源）
+
+镜像已内置 nikki 源的签名公钥与源条目（`features.proxy.nikki: true` 时），
+在固件里直接：
+
+```sh
+apk update
+apk add nikki luci-app-nikki mihomo-meta
+```
+
+详见 [nikki.md](nikki.md)。
+
 ## 验证固件里到底装了什么
 
 镜像目录里 OpenWrt 会生成 `*.manifest`，逐行列出实际装进 rootfs 的每个包。

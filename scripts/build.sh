@@ -153,6 +153,34 @@ render_overlay() {
     fi
   fi
 
+  # ---------------- nikki 第三方 apk 源 ----------------
+  # apk（25.12 起）装第三方源必须同时有「源公钥」和「源地址条目」。
+  # 公钥已随 custom/files/etc/apk/keys/nikki.pem 固化；这里只渲染源 URL。
+  # 关闭 features.proxy.nikki 时把两者都从 overlay 删掉。
+  if cfg_bool features.proxy.nikki; then
+    local nikki_base nikki_arch nikki_url
+    nikki_base="$(cfg features.proxy.nikki_repo_base "https://nikkinikki.pages.dev")"
+    # 源目录名与 OpenWrt 的 pkgarch 一致（本项目为 x86_64）
+    nikki_arch="$(cfg target.arch "x86_64")"
+    nikki_url="${nikki_base}/SNAPSHOT/${nikki_arch}/nikki"
+
+    if [[ -f files/etc/apk/repositories.d/nikki.list ]]; then
+      substitute_block files/etc/apk/repositories.d/nikki.list \
+        "@NIKKI_REPO_URL@" "${nikki_url}"
+      log_info "nikki 源已配置: ${nikki_url}"
+      log_info "  apk 公钥: /etc/apk/keys/nikki.pem"
+    else
+      log_warn "缺少 custom/files/etc/apk/repositories.d/nikki.list，跳过 nikki 源配置"
+    fi
+  else
+    rm -f files/etc/apk/repositories.d/nikki.list
+    rm -f files/etc/apk/keys/nikki.pem
+    # 目录空了也删掉，避免镜像里留一个无意义的空 repositories.d/keys
+    rmdir files/etc/apk/repositories.d 2>/dev/null || true
+    rmdir files/etc/apk/keys 2>/dev/null || true
+    rmdir files/etc/apk 2>/dev/null || true
+  fi
+
   # ---------------- root 密码 ----------------
   root_pw="$(cfg build.root_password "")"
   if [[ -n "${root_pw}" ]]; then

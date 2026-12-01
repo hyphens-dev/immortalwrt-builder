@@ -1,39 +1,59 @@
-# nikki (mihomo) 旁路由代理
+# Nikki / mihomo（第三方 apk 源）
 
-`config.yml` → `features.proxy.nikki`。**如实说明**：mihomo 与 luci-app-nikki
-都不在 ImmortalWrt openwrt-24.10 官方 feeds 中，直接开启不会凭空出现该包。
+`nikki` 是 mihomo（Clash.Meta）的 LuCI 封装，**不在 ImmortalWrt 官方 feeds 里**，
+需要走第三方 apk 源。
 
-## 启用步骤
+## 25.12 起是 apk，不是 opkg
 
-1. 编辑 `custom/feeds.conf`，取消注释（或添加）提供 nikki/mihomo 的 feed，例如：
+25.12 换成了 apk，第三方源必须**同时**具备两样东西，缺一个都装不上：
 
-   ```
-   src-git nikki https://github.com/jerrykuku/luci-app-nikki.git;main
-   ```
+| 要素 | 位置 |
+|---|---|
+| 源签名公钥 | `/etc/apk/keys/nikki.pem` |
+| 源地址条目 | `/etc/apk/repositories.d/nikki.list` |
 
-   > 请自行确认所选 feed 分支与 openwrt-24.10 / arm64-x86_64 兼容。
-   > mihomo 二进制通常由 luci-app-nikki 的 Makefile 通过 source/git URL 拉取，
-   > 若构建机无法访问 GitHub Releases，需要镜像源（mirror）。
+只加公钥（`wget -O /etc/apk/keys/nikki.pem ...public-key.pem`）而不同时配置源，
+`apk add` 会报找不到包 —— 反过来说，只有源没有公钥则会报签名不匹配。
 
-2. `config.yml` 置 `features.proxy.nikki: true`。
+## 本仓库做了什么
 
-3. 重新运行 `scripts/build.sh`。build.sh 会在安装 feeds 后检测
-   `luci-app-nikki|mihomo` 是否存在：
-   - 存在 → `.config` 追加 `CONFIG_PACKAGE_mihomo=y`、`CONFIG_PACKAGE_luci-app-nikki=y`
-   - 不存在 → 打印 WARN 并跳过（构建不失败）
+当 `config.yml` 中 `features.proxy.nikki: true` 时，构建会把这两样都固化进镜像：
 
-## 运行时
-
-```sh
-service nikki start        # procd 服务名以 feed 为准（nikki/mihomo）
-netstat -lntp | grep -E '7890|9090'
-curl -s http://127.0.0.1:9090/version   # mihomo external-controller
+```
+/etc/apk/keys/nikki.pem                     # 源公钥（仓库内已固化，离线可用）
+/etc/apk/repositories.d/nikki.list          # <base>/SNAPSHOT/<arch>/nikki
 ```
 
-LuCI: 服务 → Nikki，配置订阅、端口；面板可选 metacubexd/zashboard。
+源地址由 `features.proxy.nikki_repo_base` + `target.arch` 拼出，
+本项目默认渲染为：
 
-## 与 nftables 协同
+```
+https://nikkinikki.pages.dev/SNAPSHOT/x86_64/nikki
+```
 
-- mihomo TPROXY/tun 模式依赖本镜像已装的 `kmod-nft-tproxy`、`kmod-tun`。
-- tun 模式建议 `features.network.tun: true`（默认已开）。
-- SmartDNS 可与 nikki 共存：SmartDNS 5335 上游，nikki 接管 53（feed 文档内说明）。
+关闭 `features.proxy.nikki` 时，上面两个文件与空目录都会被移除。
+
+## 为什么源 URL 直接写目录
+
+那个源是 **apk v3 格式**：目录下有 `packages.adb`（ADB 索引，magic `ADBd`）和若干
+`.apk`，**没有** v2 的 `APKINDEX.tar.gz`。所以不能按老办法探测 `APKINDEX.tar.gz`，
+直接把这个目录当源即可。
+
+## 在固件里安装
+
+```sh
+apk update
+apk add nikki luci-app-nikki mihomo-meta
+# 或 mihomo-alpha（更新更激进的版本分支）
+```
+
+装完在 LuCI 里会出现 Nikki 菜单；`/etc/init.d/nikki enable` 可设开机自启。
+
+## 注意
+
+- 这些包**不会**在构建期编译进镜像（不在官方 feeds），所以不会增加构建时间与
+  镜像体积；镜像只负责把「钥匙 + 门牌号」准备好。
+- 公钥已随仓库固化在 `custom/files/etc/apk/keys/nikki.pem`，构建时无需联网取公钥。
+  若上游轮换密钥，重新下载覆盖该文件即可。
+- 源为公共第三方源，可用性不受本仓库控制；若某天不可达，`apk update` 会为该源
+  报警告，不影响官方源装包。

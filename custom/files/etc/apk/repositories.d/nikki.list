@@ -1,0 +1,8 @@
+# Nikki's Feed（第三方 apk 源，提供 nikki + mihomo + luci-app-nikki）
+# 占位符由 scripts/build.sh 依据 config.yml 的 features.proxy.nikki_repo_base
+# 与 target.arch 渲染。关闭 features.proxy.nikki 时该文件不会进镜像。
+#
+# 该源是 apk v3 格式：目录下有 packages.adb（ADB 索引）+ 若干 .apk，
+# 而非 v2 的 APKINDEX.tar.gz。因此这里直接写目录 URL。
+# 对应的签名公钥是 /etc/apk/keys/nikki.pem。
+@NIKKI_REPO_URL@

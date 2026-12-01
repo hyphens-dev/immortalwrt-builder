@@ -86,10 +86,21 @@ features:
 
   # 旁路由 / 代理
   proxy:
-    # nikki = mihomo (metacubexd/mihomo) 的 LuCI 封装命名习惯。
-    # mihomo 不在官方 24.10 feeds 中；需要先在 custom/feeds.conf 添加
-    # 提供 mihomo / luci-app-nikki 的 feed 后方可置为 true。
-    nikki: false
+    # nikki = mihomo 的 LuCI 封装（第三方 apk 源）。
+    #
+    # 25.12 用 apk，第三方源必须同时具备：
+    #   1) 源签名公钥  -> /etc/apk/keys/nikki.pem
+    #   2) 源地址条目  -> /etc/apk/repositories.d/nikki.list
+    # 打开本项会把这两样固化进镜像，之后在固件里即可：
+    #   apk update && apk add nikki luci-app-nikki mihomo-meta
+    #
+    # 注意：这些包不在官方 feeds 里，构建期**不会**被编译进镜像
+    # （build.sh 只负责把 key + 源条目放进去），因此不增加构建时间/体积。
+    nikki: true
+    # 源根地址。实际 URL = <base>/SNAPSHOT/<target.arch>/nikki
+    # 该源是 apk v3 格式（目录下有 packages.adb，不是 APKINDEX.tar.gz）。
+    nikki_repo_base: "https://nikkinikki.pages.dev"
+    # 旧开关，等价于 nikki，保留兼容
     mihomo: false
     smartdns: true
     adguardhome: false
