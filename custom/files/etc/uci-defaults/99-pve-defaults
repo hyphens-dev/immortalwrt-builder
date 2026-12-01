@@ -41,9 +41,97 @@ uci -q set dropbear.@dropbear[0].RootPasswordAuth='on'
 uci -q set dropbear.@dropbear[0].Port='22'
 uci -q commit dropbear
 
-# LuCI/uhttpd 若存在则确保开机自启
+# ---------------------------------------------------------------------------
+# WAN 侧私有网段放行
+#
+# 上游 firewall4 的 wan zone 是 input REJECT / forward REJECT。当"WAN"实际
+# 接的是一台内网路由器（上游 192.168.60.0/24 这类）时，管理机就在 WAN 侧，
+# 会被这条策略挡住 —— 表现就是 LuCI 打不开、SSH 连不上，而服务其实在跑。
+#
+# 这里追加两条 accept 规则（不是覆盖整个 /etc/config/firewall，避免丢默认
+# zone）。占位符 @WAN_PRIVATE_CIDRS@ 由 scripts/build.sh 渲染，一行一个 CIDR；
+# 为空则整段跳过（等价于关闭该特性）。
+# ---------------------------------------------------------------------------
+# 占位符先落到变量再比较：直接写 [ "@X@" = "true" ] 会被 shellcheck
+# 判定为"常量比较"(SC2050)。
+WAN_ALLOW_PRIVATE='@ALLOW_WAN_PRIVATE@'
+
+if [ "${WAN_ALLOW_PRIVATE}" = "true" ] && [ -f /etc/config/firewall ]; then
+	# 由 build.sh 渲染，一行一个 CIDR
+	wan_src_ips="$(printf '%s\n' '@WAN_PRIVATE_CIDRS@' | tr '\n' ' ')"
+
+	if [ -n "$(echo "${wan_src_ips}" | tr -d ' ')" ]; then
+		# 用「具名 section」而不是 @rule[-1] 匿名索引：具名天然幂等，
+		# 也不会出现"规则已存在时把 src_ip 追加到上一条规则"的错位。
+		#
+		# 1) 转发放行：WAN 私有源 -> 任意目的
+		uci -q set firewall.allow_wan_private_forward=rule
+		uci -q set firewall.allow_wan_private_forward.name='ALLOW-WAN-PRIVATE-FORWARD'
+		uci -q set firewall.allow_wan_private_forward.src='wan'
+		uci -q set firewall.allow_wan_private_forward.dest='*'
+		uci -q set firewall.allow_wan_private_forward.target='ACCEPT'
+		uci -q set firewall.allow_wan_private_forward.proto='all'
+		uci -q set firewall.allow_wan_private_forward.enabled='1'
+		uci -q delete firewall.allow_wan_private_forward.src_ip 2>/dev/null || true
+
+		# 2) 入站放行：WAN 私有源 -> 路由器自身（SSH / LuCI）
+		uci -q set firewall.allow_wan_private_in=rule
+		uci -q set firewall.allow_wan_private_in.name='Allow-WAN-PRIVATE-IN'
+		uci -q set firewall.allow_wan_private_in.src='wan'
+		uci -q set firewall.allow_wan_private_in.target='ACCEPT'
+		uci -q set firewall.allow_wan_private_in.proto='all'
+		uci -q set firewall.allow_wan_private_in.enabled='1'
+		uci -q delete firewall.allow_wan_private_in.src_ip 2>/dev/null || true
+
+		for cidr in ${wan_src_ips}; do
+			uci -q add_list firewall.allow_wan_private_forward.src_ip="${cidr}"
+			uci -q add_list firewall.allow_wan_private_in.src_ip="${cidr}"
+		done
+
+		uci -q commit firewall
+		echo "uci-defaults: 已放行 WAN 侧私有网段: ${wan_src_ips}"
+	fi
+fi
+
+# ---------------------------------------------------------------------------
+# LuCI / uhttpd
+#
+# 我们不再随镜像覆盖 /etc/config/uhttpd（之前那份写成了 uci 命令行语法，
+# uhttpd 读不懂就起不来）。这里只做两件事：
+#   1. 若配置里引用了 https 但没有证书/私钥，自动生成自签证书，否则
+#      uhttpd 会因为 "Failed to load SSL cert" 直接退出；
+#   2. 确保开机自启。
+# ---------------------------------------------------------------------------
+if [ -f /etc/config/uhttpd ]; then
+	has_https="$(uci -q get uhttpd.main.listen_https 2>/dev/null)"
+	if [ -n "${has_https}" ]; then
+		if [ ! -s /etc/uhttpd.crt ] || [ ! -s /etc/uhttpd.key ]; then
+			echo "uci-defaults: 生成 uhttpd 自签证书"
+			( umask 077
+			  openssl req -x509 -newkey rsa:2048 -nodes \
+			    -keyout /etc/uhttpd.key -out /etc/uhttpd.crt \
+			    -days 3650 -subj "/C=CN/ST=Local/L=Local/O=ImmortalWrt/CN=ImmortalWrt" \
+			    >/dev/null 2>&1 ) || echo "uci-defaults: 生成证书失败（https 可能不可用，http 不受影响）"
+		fi
+	fi
+fi
+
 for svc in uhttpd dropbear firewall dnsmasq; do
 	[ -x "/etc/init.d/${svc}" ] && /etc/init.d/${svc} enable >/dev/null 2>&1
 done
+
+# 自检：把关键服务的状态写进 /etc/motd.d，登录时一眼能看到谁没起来
+mkdir -p /etc/motd.d
+{
+	echo "ImmortalWrt PVE quick status:"
+	for svc in dropbear uhttpd dnsmasq firewall network; do
+		[ -x "/etc/init.d/${svc}" ] || continue
+		if /etc/init.d/${svc} running >/dev/null 2>&1; then
+			echo "  [up]   ${svc}"
+		else
+			echo "  [down] ${svc}   <- 检查: logread | grep ${svc}"
+		fi
+	done
+} > /etc/motd.d/99-pve-status 2>/dev/null || true
 
 exit 0

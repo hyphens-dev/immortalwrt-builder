@@ -130,6 +130,29 @@ render_overlay() {
     sed -i "s/@HOSTNAME@/${hostname}/g" files/etc/config/system
   fi
 
+  # ---------------- WAN 侧私有网段放行 ----------------
+  # 上游 wan zone 是 input/forward REJECT。当 WAN 接的是内网路由器时，
+  # 管理机在 WAN 侧会被挡住（表现：LuCI 打不开、SSH 连不上）。
+  local wan_allow cidrs
+  # utils.sh 只提供 cfg_bool（返回退出码），没有 to_bool，别写错
+  if cfg_bool features.firewall.allow_wan_private; then
+    wan_allow="true"
+  else
+    wan_allow="false"
+  fi
+  cidrs="$(cfg_list features.firewall.wan_private_cidrs 2>/dev/null || true)"
+  if [[ -f files/etc/uci-defaults/99-pve-defaults ]]; then
+    sed -i "s|@ALLOW_WAN_PRIVATE@|${wan_allow}|g" files/etc/uci-defaults/99-pve-defaults
+    # 注意：@WAN_PRIVATE_CIDRS@ 嵌在 printf '...' 的这一行内部，
+    # 不是独占一行，substitute_block（整行匹配）不适用，必须用 sed。
+    local cidrs_sp
+    cidrs_sp="$(echo "${cidrs}" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')"
+    sed -i "s|@WAN_PRIVATE_CIDRS@|${cidrs_sp}|g" files/etc/uci-defaults/99-pve-defaults
+    if [[ "${wan_allow}" == "true" && -n "${cidrs}" ]]; then
+      log_info "WAN 侧私有网段放行: $(echo "${cidrs}" | tr '\n' ' ')"
+    fi
+  fi
+
   # ---------------- root 密码 ----------------
   root_pw="$(cfg build.root_password "")"
   if [[ -n "${root_pw}" ]]; then

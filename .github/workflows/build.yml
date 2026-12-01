@@ -10,6 +10,11 @@ on:
         description: 'config.yml 中 source.branch 的临时覆盖（留空则用配置文件）'
         required: false
         default: ''
+      publish_release:
+        description: '构建成功后是否发布 Release（默认发布）'
+        required: false
+        default: true
+        type: boolean''
   repository_dispatch:
     types: [upstream-update]
 
@@ -80,7 +85,21 @@ jobs:
           #   "Package 'python3-distutils' has no installation candidate"
           # 因此先探测候选版本是否存在，不存在则退回 python3-setuptools
           # （ImmortalWrt/OpenWrt 官方构建依赖列表在新发行版上的等价替代）。
-          sudo apt-get update
+          # apt 在共享 runner 上偶发超时/半截连接（run 38 就是这样挂的，
+          # 同配置在 run 39-41 又正常）。加重试，避免一次抖动废掉整轮构建。
+          apt_retry() {
+            local n=0
+            until "$@"; do
+              n=$((n + 1))
+              if [ "${n}" -ge 3 ]; then
+                echo "::error::apt 连续失败 ${n} 次: $*"
+                return 1
+              fi
+              echo "apt 第 ${n} 次失败，5s 后重试: $*"
+              sleep 5
+            done
+          }
+          apt_retry sudo apt-get update
           # libncurses5-dev 在 Ubuntu 24.04 (noble) / Debian 13 已不存在
           # （noble main 只有 libncurses-dev），写成它会让 apt-get install
           # 直接报 "has no installation candidate" 并以非 0 退出。
@@ -96,7 +115,7 @@ jobs:
           fi
           # shellcheck disable=SC2086
           # set -e 下 apt 失败会立即中断本 step，避免"依赖没装全却继续构建"
-          sudo apt-get install -y --no-install-recommends $DEPS
+          apt_retry sudo apt-get install -y --no-install-recommends $DEPS
           # 二次校验关键头文件，缺一个就明确失败
           for h in /usr/include/ncurses.h /usr/include/zlib.h /usr/include/openssl/ssl.h; do
             [ -f "$h" ] || { echo "::error::缺少开发头文件 $h"; exit 1; }
@@ -235,7 +254,21 @@ jobs:
     # 参考 https://github.com/luyanci/immortalwrt-ax3000 ci.yml 的 release job：
     # 从 artifacts 下载产物 -> 生成 Release.md（构建时间/Sources/SHA256）
     # -> 用 softprops/action-gh-release 发布 prerelease。
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # 触发 build 的三种事件都应该能发 release：
+    #   push               -> 推送 main
+    #   workflow_dispatch  -> 手动运行 / Sync upstream 用 gh workflow run 拉起
+    #   repository_dispatch-> 外部事件
+    # 之前只写了 push，导致手动/自动同步构建（workflow_dispatch）永远跳过
+    # release，产物只留在 artifact 里。
+    # 仍要求是 main 分支且 build 成功；workflow_dispatch 可用 publish_release
+    # 输入单独关掉。
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       github.event_name == 'repository_dispatch' ||
+       (github.event_name == 'workflow_dispatch' && (inputs.publish_release == '' || inputs.publish_release == true)))
     permissions:
       contents: write
     steps:

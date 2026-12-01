@@ -117,6 +117,22 @@ features:
     statistics: true       # luci-app-statistics + collectd（含中文包）
     firewall: true         # luci-app-firewall（nftables 后端）
 
+  # 防火墙行为
+  firewall:
+    # 允许来自 WAN 侧 RFC1918 私有网段的访问与转发。
+    #
+    # 上游 firewall4 的默认 wan zone 是 input REJECT / forward REJECT，
+    # 如果你的"WAN"其实接的是一台内网路由器（例如上游是 192.168.60.0/24），
+    # 管理机就在 WAN 侧 —— 这样会完全连不上 LuCI/SSH，
+    # 表现得就像"服务没启动"。打开本项会追加两条 accept 规则：
+    #   allow-wan-private-in      : WAN 私有源 -> 路由器自身（SSH/Web）
+    #   allow-wan-private-forward : WAN 私有源 -> 任意目的（转发/DNS/上网）
+    allow_wan_private: true
+    # 受信任的 WAN 侧来源网段。默认只放 192.168/16；
+    # 若上游用 10.x 或 172.16.x，把对应段加进来（注意这会放宽 WAN 侧访问）。
+    wan_private_cidrs:
+      - "192.168.0.0/16"
+
 # ---------------------------------------------------------------------------
 # 构建选项
 # ---------------------------------------------------------------------------
